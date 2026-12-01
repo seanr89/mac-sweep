@@ -13,14 +13,17 @@ make release-dmg   # Build both .app bundle and .dmg installer into ./release/
 make run           # Run the staged executable directly from ./release/Mac Sweep.app/Contents/MacOS/mac-sweep
 make run-app       # Open the staged ./release/Mac Sweep.app bundle via macOS LaunchServices
 make install       # Copy staged Mac Sweep.app to ~/Applications (override with INSTALL_DIR=/Applications)
+make update        # Rebuild Mac Sweep.app and safely replace an existing installation (RELAUNCH=1 to relaunch)
 make check         # Run cargo fmt, cargo clippy -D warnings, and pnpm tsc --noEmit
-make test          # Run Rust and Vitest test suites
+make test          # Run Rust, Vitest, and script test suites
 make clean         # Remove dist/, release/, and src-tauri/target/
 ```
 
-Override the staged output location at any time with `RELEASE_DIR`:
+Override the staged output location, target Applications folder, or relaunch behavior at any time:
 
 ```bash
 make release RELEASE_DIR=./build/release
 make run RELEASE_DIR=./build/release
+make update INSTALL_DIR=/Applications
+RELAUNCH=1 make update
 ```
