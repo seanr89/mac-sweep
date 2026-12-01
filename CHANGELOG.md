@@ -2,6 +2,14 @@
 
 All notable changes to Mac Sweep will be documented in this file.
 
+## [0.2.0](https://github.com/seanr89/mac-sweep/compare/v0.1.1...v0.2.0) (2026-12-01)
+
+
+### Features
+
+* **build:** add make update workflow for installed Mac Sweep.app ([59a0dd1](https://github.com/seanr89/mac-sweep/commit/59a0dd1069a449b969a14de944fdad5bf6bef6aa))
+* **build:** add make update workflow for installed Mac Sweep.app ([2080070](https://github.com/seanr89/mac-sweep/commit/2080070f756640383fd2aa93100da6ed36709a29))
+
 ## [0.1.1](https://github.com/seanr89/mac-sweep/compare/v0.1.0...v0.1.1) (2026-11-29)
 
 
