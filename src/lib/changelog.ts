@@ -21,6 +21,7 @@ const SECTION_HEADING_RE = /^###\s+(.+)$/;
 const BULLET_LINE_RE = /^[-*]\s+(.+)$/;
 const TRAILING_COMMIT_LINK_RE =
   /\s*\(\[[0-9a-f]{7,40}\]\([^)]+\)\)\s*$/i;
+const TRAILING_PLAIN_COMMIT_RE = /\s*\([0-9a-f]{7,40}\)\s*$/i;
 const TRAILING_PR_LINK_RE =
   /\s*\(\[#\d+\]\([^)]+\)\)(?=\s*$|\s*\(\[[0-9a-f]{7,40}\])/i;
 const TRAILING_CLOSES_RE =
@@ -37,14 +38,15 @@ function cleanBulletItem(raw: string): string {
     prev = cleaned;
     cleaned = cleaned.replace(TRAILING_CLOSES_RE, "").trim();
     cleaned = cleaned.replace(TRAILING_COMMIT_LINK_RE, "").trim();
+    cleaned = cleaned.replace(TRAILING_PLAIN_COMMIT_RE, "").trim();
     cleaned = cleaned.replace(TRAILING_PR_LINK_RE, "").trim();
   } while (cleaned !== prev);
   return cleaned;
 }
 
 /**
- * Parse a `release-please` or Keep a Changelog formatted `CHANGELOG.md` into
- * structured version entries grouped by release and section.
+ * Parse a `release-please`, `bump-version.mjs`, or Keep a Changelog formatted
+ * `CHANGELOG.md` into structured version entries grouped by release and section.
  */
 export function parseChangelog(markdown: string): ChangelogEntry[] {
   const entries: ChangelogEntry[] = [];

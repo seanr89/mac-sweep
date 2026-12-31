@@ -9,12 +9,13 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef } from "react";
 import { FdaBanner } from "./components/layout/FdaBanner";
 import { ScanProgressBar } from "./components/layout/ScanProgressBar";
 import { TitleBar } from "./components/layout/TitleBar";
 import { AboutModal } from "./components/modals/AboutModal";
 import { DeleteConfirmModal } from "./components/modals/DeleteConfirmModal";
+import { UpdateModal } from "./components/modals/UpdateModal";
 import { DevPresetsPanel } from "./components/presets/DevPresetsPanel";
 import { VirtualizedDirectoryTree } from "./components/tree/VirtualizedDirectoryTree";
 import { VizContainer } from "./components/viz";
@@ -139,6 +140,7 @@ export default function App() {
   const isDeleting = useSweepStore((s) => s.isDeleting);
   const lastDeleteResult = useSweepStore((s) => s.lastDeleteResult);
   const aboutModalOpen = useSweepStore((s) => s.aboutModalOpen);
+  const updateModalOpen = useSweepStore((s) => s.updateModalOpen);
   const toast = useSweepStore((s) => s.toast);
 
   const pickAndScan = useSweepStore((s) => s.pickAndScan);
@@ -154,26 +156,50 @@ export default function App() {
   const confirmDelete = useSweepStore((s) => s.confirmDelete);
   const openAboutModal = useSweepStore((s) => s.openAboutModal);
   const closeAboutModal = useSweepStore((s) => s.closeAboutModal);
+  const closeUpdateModal = useSweepStore((s) => s.closeUpdateModal);
+  const checkForUpdates = useSweepStore((s) => s.checkForUpdates);
   const revealInFinder = useSweepStore((s) => s.revealInFinder);
   const dismissToast = useSweepStore((s) => s.dismissToast);
+
+  const startupUpdateCheckedRef = useRef(false);
 
   // Non-blocking startup FDA probe & disk capacity fetch
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
 
-  // Listen for native macOS "Mac Sweep -> About Mac Sweep" menu events
+  // Non-blocking startup update check (Tauri desktop runtime only)
+  useEffect(() => {
+    if (startupUpdateCheckedRef.current) return;
+    startupUpdateCheckedRef.current = true;
+    if (isTauriRuntime()) {
+      void checkForUpdates({ silent: true });
+    }
+  }, [checkForUpdates]);
+
+  // Listen for native macOS menu events
   useEffect(() => {
     if (!isTauriRuntime()) return;
 
-    let unlisten: (() => void) | undefined;
+    let unlistenAbout: (() => void) | undefined;
+    let unlistenUpdates: (() => void) | undefined;
     let active = true;
 
     void listen("open-about-modal", () => {
       openAboutModal();
     }).then((fn) => {
       if (active) {
-        unlisten = fn;
+        unlistenAbout = fn;
+      } else {
+        fn();
+      }
+    });
+
+    void listen("check-for-updates", () => {
+      void checkForUpdates({ silent: false });
+    }).then((fn) => {
+      if (active) {
+        unlistenUpdates = fn;
       } else {
         fn();
       }
@@ -181,11 +207,14 @@ export default function App() {
 
     return () => {
       active = false;
-      if (unlisten) {
-        unlisten();
+      if (unlistenAbout) {
+        unlistenAbout();
+      }
+      if (unlistenUpdates) {
+        unlistenUpdates();
       }
     };
-  }, [openAboutModal]);
+  }, [openAboutModal, checkForUpdates]);
 
   // Auto-dismiss transient toast notifications after 5.5s
   useEffect(() => {
@@ -293,7 +322,12 @@ export default function App() {
       }
 
       if (mod && event.key === "Backspace") {
-        if (isEditableTarget(event.target) || deleteModalOpen || aboutModalOpen) {
+        if (
+          isEditableTarget(event.target) ||
+          deleteModalOpen ||
+          aboutModalOpen ||
+          updateModalOpen
+        ) {
           return;
         }
         if (selectedTargets.length > 0) {
@@ -304,7 +338,9 @@ export default function App() {
       }
 
       if (event.key === "Escape") {
-        if (aboutModalOpen) {
+        if (updateModalOpen) {
+          closeUpdateModal();
+        } else if (aboutModalOpen) {
           closeAboutModal();
         } else if (deleteModalOpen) {
           closeDeleteModal();
@@ -320,6 +356,8 @@ export default function App() {
     scanStatus,
     pickAndScan,
     setVizMode,
+    updateModalOpen,
+    closeUpdateModal,
     aboutModalOpen,
     closeAboutModal,
     deleteModalOpen,
@@ -615,6 +653,9 @@ export default function App() {
 
       {/* About & In-App Changelog Modal */}
       <AboutModal open={aboutModalOpen} onClose={closeAboutModal} />
+
+      {/* In-App Software Update Modal */}
+      <UpdateModal open={updateModalOpen} onClose={closeUpdateModal} />
     </div>
   );
 }

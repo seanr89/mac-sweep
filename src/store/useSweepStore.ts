@@ -1,6 +1,20 @@
 import { create } from "zustand";
 import { formatBytes } from "../lib/format";
-import { getIpcClient, normalizeIpcError } from "../lib/ipc/client";
+import {
+  getIpcClient,
+  isTauriRuntime,
+  normalizeIpcError,
+} from "../lib/ipc/client";
+import {
+  type AvailableUpdateInfo,
+  checkForAppUpdate,
+  clearPendingUpdate,
+  downloadAndInstallAppUpdate,
+  formatUpdateError,
+  relaunchApp,
+  type UpdateDownloadProgress,
+  type UpdatePhase,
+} from "../lib/updater";
 import type {
   AppErrorPayload,
   ArtifactGroupDto,
@@ -103,6 +117,13 @@ export interface SweepState {
 
   aboutModalOpen: boolean;
 
+  updateModalOpen: boolean;
+  updatePhase: UpdatePhase;
+  availableUpdate: AvailableUpdateInfo | null;
+  updateProgress: UpdateDownloadProgress;
+  updateError: string | null;
+  lastUpdateCheckAt: number | null;
+
   toast: ToastNotice | null;
 }
 
@@ -137,6 +158,12 @@ export interface SweepActions {
 
   openAboutModal: () => void;
   closeAboutModal: () => void;
+
+  openUpdateModal: () => void;
+  closeUpdateModal: () => void;
+  checkForUpdates: (options?: { silent?: boolean }) => Promise<void>;
+  installAvailableUpdate: () => Promise<void>;
+  relaunchToApplyUpdate: () => Promise<void>;
 
   revealInFinder: (nodeId: NodeKey) => Promise<void>;
   dismissToast: () => void;
@@ -182,6 +209,13 @@ function createInitialState(): SweepState {
     lastDeleteResult: null,
 
     aboutModalOpen: false,
+
+    updateModalOpen: false,
+    updatePhase: "idle",
+    availableUpdate: null,
+    updateProgress: { downloadedBytes: 0, totalBytes: null, percent: null },
+    updateError: null,
+    lastUpdateCheckAt: null,
 
     toast: null,
   };
@@ -858,6 +892,97 @@ export const useSweepStore = create<SweepStore>((set, get) => {
       set({ aboutModalOpen: false });
     },
 
+    openUpdateModal: () => {
+      set({ updateModalOpen: true });
+    },
+
+    closeUpdateModal: () => {
+      if (get().updatePhase === "downloading") return;
+      set({ updateModalOpen: false });
+    },
+
+    checkForUpdates: async (options) => {
+      const silent = options?.silent ?? false;
+      if (silent && !isTauriRuntime()) {
+        return;
+      }
+
+      const { updatePhase } = get();
+      if (updatePhase === "checking" || updatePhase === "downloading") {
+        if (!silent) {
+          set({ updateModalOpen: true });
+        }
+        return;
+      }
+
+      set({
+        updatePhase: "checking",
+        updateError: null,
+        ...(silent ? {} : { updateModalOpen: true }),
+      });
+
+      try {
+        const info = await checkForAppUpdate();
+        if (info) {
+          set({
+            updatePhase: "available",
+            availableUpdate: info,
+            lastUpdateCheckAt: Date.now(),
+          });
+        } else {
+          set({
+            updatePhase: "up-to-date",
+            availableUpdate: null,
+            lastUpdateCheckAt: Date.now(),
+          });
+        }
+      } catch (err) {
+        if (silent) {
+          set({ updatePhase: "idle" });
+        } else {
+          set({
+            updatePhase: "error",
+            updateError: formatUpdateError(err),
+          });
+        }
+      }
+    },
+
+    installAvailableUpdate: async () => {
+      if (get().updatePhase === "downloading") return;
+
+      set({
+        updatePhase: "downloading",
+        updateError: null,
+        updateModalOpen: true,
+        updateProgress: { downloadedBytes: 0, totalBytes: null, percent: null },
+      });
+
+      try {
+        await downloadAndInstallAppUpdate((progress) => {
+          set({ updateProgress: progress });
+        });
+        set({ updatePhase: "ready" });
+      } catch (err) {
+        set({
+          updatePhase: "error",
+          updateError: formatUpdateError(err),
+        });
+      }
+    },
+
+    relaunchToApplyUpdate: async () => {
+      try {
+        await relaunchApp();
+      } catch (err) {
+        set({
+          updatePhase: "error",
+          updateError: formatUpdateError(err),
+          updateModalOpen: true,
+        });
+      }
+    },
+
     revealInFinder: async (nodeId: NodeKey) => {
       const client = getIpcClient();
       try {
@@ -881,6 +1006,7 @@ export const useSweepStore = create<SweepStore>((set, get) => {
 
     resetStore: () => {
       navigationSeq += 1;
+      void clearPendingUpdate();
       set(createInitialState());
     },
   };

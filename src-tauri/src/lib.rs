@@ -16,9 +16,12 @@ fn build_macos_menu(app: &tauri::App) -> tauri::Result<tauri::menu::Menu<tauri::
     use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 
     let about_item = MenuItemBuilder::with_id("about", "About Mac Sweep").build(app)?;
+    let check_updates_item =
+        MenuItemBuilder::with_id("check-for-updates", "Check for Updates…").build(app)?;
 
     let app_submenu = SubmenuBuilder::new(app, "Mac Sweep")
         .item(&about_item)
+        .item(&check_updates_item)
         .separator()
         .item(&PredefinedMenuItem::services(app, None)?)
         .separator()
@@ -61,6 +64,8 @@ pub fn run() {
         .manage(Arc::new(AppState::new()))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             #[cfg(target_os = "macos")]
             {
@@ -72,6 +77,8 @@ pub fn run() {
         .on_menu_event(|app, event| {
             if event.id() == "about" {
                 let _ = app.emit("open-about-modal", ());
+            } else if event.id() == "check-for-updates" {
+                let _ = app.emit("check-for-updates", ());
             }
         })
         .invoke_handler(tauri::generate_handler![
