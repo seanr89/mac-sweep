@@ -5,6 +5,7 @@ import {
   Calendar,
   ExternalLink,
   FileText,
+  RefreshCw,
   Sparkles,
   Tag,
   X,
@@ -18,6 +19,7 @@ import {
   getLatestChangelogEntry,
 } from "../../lib/changelog";
 import { isTauriRuntime } from "../../lib/ipc/client";
+import { useSweepStore } from "../../store/useSweepStore";
 
 type AboutTab = "whats-new" | "changelog";
 
@@ -26,6 +28,7 @@ export interface AboutModalProps {
   onClose: () => void;
   version?: string;
   entries?: ChangelogEntry[];
+  onCheckForUpdates?: () => void;
 }
 
 function normalizeVersionTag(version: string): string {
@@ -222,6 +225,7 @@ export function AboutModal({
   onClose,
   version,
   entries,
+  onCheckForUpdates,
 }: AboutModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const whatsNewTabRef = useRef<HTMLButtonElement>(null);
@@ -516,14 +520,36 @@ export function AboutModal({
           <span className="text-[11.5px] tabular-nums text-neutral-500 dark:text-neutral-400">
             Mac Sweep · v{resolvedVersion}
           </span>
-          <button
-            type="button"
-            autoFocus
-            onClick={onClose}
-            className="inline-flex h-8 items-center justify-center rounded-lg bg-blue-600 px-4 text-[12.5px] font-medium text-white shadow-xs transition-colors hover:bg-blue-700 active:bg-blue-800 dark:bg-blue-500 dark:hover:bg-blue-400"
-          >
-            Done
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                if (onCheckForUpdates) {
+                  onCheckForUpdates();
+                } else {
+                  void useSweepStore
+                    .getState()
+                    .checkForUpdates({ silent: false });
+                }
+              }}
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-black/[0.1] bg-white px-3 text-[12px] font-medium text-neutral-700 transition-colors hover:bg-black/[0.04] dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-neutral-200 dark:hover:bg-white/[0.1]"
+            >
+              <RefreshCw
+                className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400"
+                aria-hidden="true"
+              />
+              <span>Check for Updates</span>
+            </button>
+            <button
+              type="button"
+              autoFocus
+              onClick={onClose}
+              className="inline-flex h-8 items-center justify-center rounded-lg bg-blue-600 px-4 text-[12.5px] font-medium text-white shadow-xs transition-colors hover:bg-blue-700 active:bg-blue-800 dark:bg-blue-500 dark:hover:bg-blue-400"
+            >
+              Done
+            </button>
+          </div>
         </div>
       </div>
     </dialog>

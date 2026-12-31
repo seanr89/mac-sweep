@@ -4,6 +4,7 @@ import {
   Home,
   Info,
   Loader2,
+  Sparkles,
   XCircle,
 } from "lucide-react";
 import { formatBytesCompact } from "../../lib/format";
@@ -28,6 +29,9 @@ export function TitleBar() {
   const scanDirectory = useSweepStore((s) => s.scanDirectory);
   const cancelScan = useSweepStore((s) => s.cancelScan);
   const openAboutModal = useSweepStore((s) => s.openAboutModal);
+  const updatePhase = useSweepStore((s) => s.updatePhase);
+  const availableUpdate = useSweepStore((s) => s.availableUpdate);
+  const openUpdateModal = useSweepStore((s) => s.openUpdateModal);
 
   const isScanning = scanStatus === "scanning";
   const homePath = resolveHomePath(fdaStatus?.probedPath);
@@ -165,6 +169,32 @@ export function TitleBar() {
           </span>
         </div>
       )}
+
+      {/* Update Available / Ready Pill */}
+      {(updatePhase === "available" || updatePhase === "ready") &&
+        availableUpdate && (
+          <button
+            type="button"
+            onClick={openUpdateModal}
+            title={
+              updatePhase === "ready"
+                ? "Restart Mac Sweep to finish installing the update"
+                : `Mac Sweep v${availableUpdate.version} is available`
+            }
+            className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[11.5px] font-medium transition-colors ${
+              updatePhase === "ready"
+                ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:border-emerald-400/35 dark:bg-emerald-400/15 dark:text-emerald-300 dark:hover:bg-emerald-400/25"
+                : "border-blue-500/35 bg-blue-500/12 text-blue-700 hover:bg-blue-500/20 dark:border-blue-400/35 dark:bg-blue-400/15 dark:text-blue-300 dark:hover:bg-blue-400/25"
+            }`}
+          >
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            <span>
+              {updatePhase === "ready"
+                ? "Restart to Update"
+                : `Update v${availableUpdate.version}`}
+            </span>
+          </button>
+        )}
 
       {/* About & Changelog Button */}
       <button

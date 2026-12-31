@@ -70,7 +70,11 @@ build: ## Build frontend production assets and debug Tauri binary
 	@echo "Debug executable ready at: $(TAURI_DEBUG_BIN)"
 
 release: ## Build optimized macOS release bundle and stage it into $(RELEASE_DIR)
-	pnpm tauri build --bundles "$(RELEASE_BUNDLES)"
+	@if [ -n "$$TAURI_SIGNING_PRIVATE_KEY" ]; then \
+		pnpm tauri build --bundles "$(RELEASE_BUNDLES)"; \
+	else \
+		pnpm tauri build --bundles "$(RELEASE_BUNDLES)" --config '{"bundle":{"createUpdaterArtifacts":false}}'; \
+	fi
 	@mkdir -p "$(RELEASE_DIR)"
 	@rm -rf "$(RELEASE_APP)"
 	@cp -R "$(TAURI_APP_BUNDLE)" "$(RELEASE_APP)"
@@ -108,8 +112,13 @@ install: ## Copy staged $(APP_NAME).app into $(INSTALL_DIR) (default: ~/Applicat
 	fi
 	@mkdir -p "$(INSTALL_DIR)"
 	@rm -rf "$(INSTALLED_APP)"
-	@cp -R "$(RELEASE_APP)" "$(INSTALLED_APP)"
-	@echo "Installed to: $(INSTALLED_APP)"
+	@ditto "$(RELEASE_APP)" "$(INSTALLED_APP)"
+	@if [ -x /usr/libexec/PlistBuddy ] && [ -f "$(INSTALLED_APP)/Contents/Info.plist" ]; then \
+		INSTALLED_VER="$$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$(INSTALLED_APP)/Contents/Info.plist" 2>/dev/null || echo "unknown")"; \
+		echo "Installed to: $(INSTALLED_APP) (v$$INSTALLED_VER)"; \
+	else \
+		echo "Installed to: $(INSTALLED_APP)"; \
+	fi
 
 update: ## Rebuild release bundle and update existing installed $(APP_NAME).app (RELAUNCH=1 to relaunch)
 	@TARGET_DIR="$$("$(UPDATE_SCRIPT)" resolve \

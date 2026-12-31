@@ -1,0 +1,223 @@
+name: Desktop Release Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_call:
+    inputs:
+      tag_ref:
+        description: 'Git tag ref to checkout and release (e.g. v0.3.0)'
+        required: false
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag_ref:
+        description: 'Git tag or ref to checkout (e.g. v0.3.0); defaults to current branch'
+        required: false
+        type: string
+      publish_release:
+        description: 'Create/update the GitHub Release (off = build & upload artifact only)'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  release-macos:
+    name: macOS Apple Silicon DMG
+    permissions:
+      contents: write
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag_ref || github.ref }}
+
+      - name: Setup Node.js Environment
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup pnpm Package Manager
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Cache Rust Dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install Frontend Dependencies
+        run: pnpm install
+
+      - name: Check Updater Signing Configuration
+        id: signing
+        shell: bash
+        env:
+          RAW_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          RAW_TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          export_env() {
+            local key="$1"
+            local val="$2"
+            local delim
+            delim="EOF_$(openssl rand -hex 8)"
+            {
+              printf '%s<<%s\n' "$key" "$delim"
+              printf '%s\n' "$val"
+              printf '%s\n' "$delim"
+            } >> "$GITHUB_ENV"
+          }
+
+          if [ -n "${RAW_TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            export_env "TAURI_SIGNING_PRIVATE_KEY" "$RAW_TAURI_SIGNING_PRIVATE_KEY"
+            if [ -n "${RAW_TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; then
+              export_env "TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "$RAW_TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+            fi
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "tauri_args=--target aarch64-apple-darwin" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not configured; skipping updater artifact signing and latest.json generation."
+            echo '{"bundle":{"createUpdaterArtifacts":false}}' > /tmp/tauri-no-updater.json
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "tauri_args=--target aarch64-apple-darwin --config /tmp/tauri-no-updater.json" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure Optional Apple Code Signing
+        shell: bash
+        env:
+          RAW_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          RAW_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          RAW_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          RAW_APPLE_ID: ${{ secrets.APPLE_ID }}
+          RAW_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          RAW_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+
+          TRIMMED_CERT="$(printf '%s' "${RAW_APPLE_CERTIFICATE:-}" | tr -d '[:space:]')"
+          if [ -z "$TRIMMED_CERT" ]; then
+            echo "::notice::APPLE_CERTIFICATE is not set; proceeding with unsigned macOS DMG build."
+            exit 0
+          fi
+
+          if ! printf '%s' "$TRIMMED_CERT" | base64 --decode >/dev/null 2>&1; then
+            echo "::error::APPLE_CERTIFICATE is set but is not valid base64-encoded data. Re-export your Developer ID .p12 certificate and base64-encode it cleanly."
+            exit 1
+          fi
+
+          if [ -z "${RAW_APPLE_CERTIFICATE_PASSWORD:-}" ]; then
+            echo "::error::APPLE_CERTIFICATE is set but APPLE_CERTIFICATE_PASSWORD is empty. Set APPLE_CERTIFICATE_PASSWORD to the password used when exporting the .p12 certificate."
+            exit 1
+          fi
+
+          export_env() {
+            local key="$1"
+            local val="$2"
+            local delim
+            delim="EOF_$(openssl rand -hex 8)"
+            {
+              printf '%s<<%s\n' "$key" "$delim"
+              printf '%s\n' "$val"
+              printf '%s\n' "$delim"
+            } >> "$GITHUB_ENV"
+          }
+
+          export_env "APPLE_CERTIFICATE" "$TRIMMED_CERT"
+          export_env "APPLE_CERTIFICATE_PASSWORD" "$RAW_APPLE_CERTIFICATE_PASSWORD"
+
+          for pair in \
+            "APPLE_SIGNING_IDENTITY:${RAW_APPLE_SIGNING_IDENTITY:-}" \
+            "APPLE_ID:${RAW_APPLE_ID:-}" \
+            "APPLE_PASSWORD:${RAW_APPLE_PASSWORD:-}" \
+            "APPLE_TEAM_ID:${RAW_APPLE_TEAM_ID:-}"
+          do
+            key="${pair%%:*}"
+            val="${pair#*:}"
+            if [ -n "$val" ]; then
+              export_env "$key" "$val"
+            fi
+          done
+
+      - name: Build & Publish macOS Apple Silicon DMG
+        id: tauri
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: ${{ steps.signing.outputs.tauri_args }}
+          retryAttempts: 0
+          uploadUpdaterJson: ${{ steps.signing.outputs.enabled == 'true' }}
+          tagName: ${{ (github.event_name != 'workflow_dispatch' || inputs.publish_release) && 'v__VERSION__' || '' }}
+          releaseName: 'Mac Sweep v__VERSION__'
+          releaseBody: |
+            ### macOS Installation & Updating (Apple Silicon)
+            1. Download the Apple Silicon (`aarch64` / M1–M4) `.dmg` below.
+            2. Open the `.dmg` and drag **Mac Sweep.app** into **Applications** (choose **Replace** when updating an existing installation).
+            3. Optional: verify the download with `shasum -a 256 -c "Mac Sweep_"*.dmg.sha256`.
+            4. **Full Disk Access:** For complete APFS disk analysis (including `~/Library/Safari`, `~/Library/Mail`, and protected caches), grant **Mac Sweep** access in **System Settings → Privacy & Security → Full Disk Access** (or click the in-app banner).
+            5. **In-app updates:** Once updater signing keys are configured on this repository, installed copies check for updates automatically from GitHub Releases (or manually via **About → Check for Updates** or **Mac Sweep → Check for Updates…**).
+
+            > **Unsigned build note:** If macOS Gatekeeper blocks the first launch because signing/notarization secrets are not configured, right-click **Mac Sweep.app** → **Open**, or run:
+            > ```bash
+            > xattr -cr "/Applications/Mac Sweep.app"
+            > ```
+          releaseDraft: false
+          prerelease: false
+          generateReleaseNotes: true
+
+      - name: Stage macOS DMG & SHA-256 Checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist-dmg
+          mkdir -p dist-dmg
+
+          shopt -s nullglob
+          dmgs=(src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg)
+          if [ ${#dmgs[@]} -eq 0 ]; then
+            echo "Error: No macOS .dmg found under src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/" >&2
+            exit 1
+          fi
+
+          for dmg in "${dmgs[@]}"; do
+            cp "$dmg" dist-dmg/
+          done
+
+          (
+            cd dist-dmg
+            for file in *.dmg; do
+              shasum -a 256 "$file" > "${file}.sha256"
+            done
+          )
+
+          ls -lh dist-dmg/
+
+      - name: Upload macOS DMG Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mac-Sweep-macOS-arm64-DMG
+          path: dist-dmg/
+          if-no-files-found: error
+
+      - name: Upload DMG Checksum to GitHub Release
+        if: steps.tauri.outputs.releaseId != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          sha_files=(dist-dmg/*.sha256)
+          if [ ${#sha_files[@]} -gt 0 ]; then
+            gh release upload "v${{ steps.tauri.outputs.appVersion }}" "${sha_files[@]}" --clobber
+          fi
