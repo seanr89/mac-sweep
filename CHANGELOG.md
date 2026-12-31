@@ -2,6 +2,11 @@
 
 All notable changes to Mac Sweep will be documented in this file.
 
+## [0.3.0] - 2026-12-31
+
+### Features
+- **release**: add macOS DMG release pipeline, auto-tagging, and in-app updater (3a42098)
+
 ## [0.2.0](https://github.com/seanr89/mac-sweep/compare/v0.1.1...v0.2.0) (2026-12-01)
 
 
