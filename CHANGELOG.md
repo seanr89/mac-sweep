@@ -2,6 +2,11 @@
 
 All notable changes to Mac Sweep will be documented in this file.
 
+## [0.4.0] - 2027-01-02
+
+### Features
+- add pnpm workspace configuration for esbuild builds (c5e60c0)
+
 ## [0.3.0] - 2026-12-31
 
 ### Features
